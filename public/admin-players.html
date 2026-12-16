@@ -48,6 +48,7 @@
             <th>Points</th>
             <th>Stars</th>
             <th>Avg Dest %</th>
+            <th>Avg Time</th>
           </tr>
         </thead>
         <tbody id="adminPlayersBody"></tbody>
@@ -60,6 +61,13 @@
 
     function esc(str) {
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function formatTime(sec) {
+      const s = Math.round(Number(sec) || 0);
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
     }
 
     async function init() {
@@ -88,8 +96,9 @@
           <td><strong>${p.points}</strong></td>
           <td>${p.stars_total}</td>
           <td>${Number(p.destruction_avg).toFixed(1)}%</td>
+          <td>${formatTime(p.time_avg)}</td>
         </tr>
-      `).join('') || '<tr><td colspan="7">No players signed up yet.</td></tr>';
+      `).join('') || '<tr><td colspan="8">No players signed up yet.</td></tr>';
     }
 
     tSelect.addEventListener('change', () => { if (tSelect.value) loadPlayers(tSelect.value); });
