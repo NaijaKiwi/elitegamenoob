@@ -6,7 +6,7 @@
   <title>CoC Tournament - Admin Panel</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
-    .container { max-width: 1100px; margin: 0 auto; }
+    .container { max-width: 1150px; margin: 0 auto; }
     header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
     h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
     .nav a, .nav button { background: #334155; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; text-decoration: none; margin-left: 0.5rem; }
@@ -15,13 +15,19 @@
     .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
     input, select { padding: 0.55rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; }
     button { padding: 0.55rem 1rem; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    .btn-sm { padding: 0.35rem 0.65rem; font-size: 0.8rem; margin-right: 0.3rem; }
     .btn-gold { background: #f59e0b; color: #0f172a; }
+    .btn-blue { background: #38bdf8; color: #0f172a; }
     .btn-red { background: #ef4444; color: #fff; }
+    .btn-gray { background: #475569; color: #fff; }
     .btn-green { background: #22c55e; color: #0f172a; }
     table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
     th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; }
     th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
     .score-input { width: 55px; }
+    .badge { padding: 0.2rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
+    .badge-active { background: #166534; color: #86efac; }
+    .badge-suspended { background: #991b1b; color: #fca5a5; }
     #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
   </style>
 </head>
@@ -105,7 +111,8 @@
             <th>CoC Tag</th>
             <th>TH</th>
             <th>Role</th>
-            <th>Joined</th>
+            <th>Status</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody id="allUsersBody"></tbody>
@@ -116,6 +123,7 @@
   <script>
     const tSelect = document.getElementById('tSelect');
     const adminMsg = document.getElementById('adminMsg');
+    let currentUser = null;
 
     function esc(str) {
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -124,8 +132,11 @@
     async function init() {
       const meRes = await fetch('/api/auth/me');
       if (!meRes.ok) { window.location.href = '/index.html'; return; }
-      const me = await meRes.json();
-      if (me.role !== 'admin') { window.location.href = '/hub.html'; return; }
+      currentUser = await meRes.json();
+      if (currentUser.role !== 'admin' && currentUser.role !== 'superadmin') {
+        window.location.href = '/hub.html';
+        return;
+      }
       await loadTournaments();
       await loadAllUsers();
     }
@@ -135,17 +146,77 @@
       if (!res.ok) return;
       const users = await res.json();
       document.getElementById('totalUsersCount').textContent = users.length;
-      document.getElementById('allUsersBody').innerHTML = users.map(u => `
-        <tr>
-          <td>${esc(u.username)}</td>
-          <td>${esc(u.email)}</td>
-          <td>${esc(u.coc_tag)}</td>
-          <td>TH${esc(u.town_hall)}</td>
-          <td>${esc(u.role)}</td>
-          <td>${esc(u.created_at)}</td>
-        </tr>
-      `).join('') || '<tr><td colspan="6">No registered users yet.</td></tr>';
+
+      document.getElementById('allUsersBody').innerHTML = users.map(u => {
+        const isSelf = u.id === currentUser.id;
+        const isSuperTarget = u.role === 'superadmin';
+        const statusBadge = u.is_suspended
+          ? '<span class="badge badge-suspended">Suspended</span>'
+          : '<span class="badge badge-active">Active</span>';
+
+        let actions = '—';
+        if (!isSelf && !isSuperTarget) {
+          const roleBtn = u.role === 'admin'
+            ? `<button class="btn-sm btn-gray" onclick="setRole(${u.id}, 'player')">Remove Admin</button>`
+            : `<button class="btn-sm btn-blue" onclick="setRole(${u.id}, 'admin')">Make Admin</button>`;
+
+          let superBtns = '';
+          if (currentUser.role === 'superadmin') {
+            const suspBtn = u.is_suspended
+              ? `<button class="btn-sm btn-green" onclick="setSuspended(${u.id}, false)">Unsuspend</button>`
+              : `<button class="btn-sm btn-gold" onclick="setSuspended(${u.id}, true)">Suspend</button>`;
+            const delBtn = `<button class="btn-sm btn-red" onclick="deleteUser(${u.id}, '${esc(u.username)}')">Delete</button>`;
+            superBtns = suspBtn + delBtn;
+          }
+          actions = roleBtn + superBtns;
+        }
+
+        return `
+          <tr>
+            <td>${esc(u.username)}</td>
+            <td>${esc(u.email)}</td>
+            <td>${esc(u.coc_tag)}</td>
+            <td>TH${esc(u.town_hall)}</td>
+            <td><strong>${esc(u.role)}</strong></td>
+            <td>${statusBadge}</td>
+            <td>${actions}</td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="7">No registered users yet.</td></tr>';
     }
+
+    window.setRole = async function(userId, newRole) {
+      const res = await fetch(`/api/admin/users/${userId}/role`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
+      });
+      const data = await res.json();
+      adminMsg.textContent = res.ok ? `User role updated to ${newRole}!` : (data.error || 'Failed to update role.');
+      if (res.ok) await loadAllUsers();
+    };
+
+    window.setSuspended = async function(userId, suspend) {
+      const res = await fetch(`/api/admin/users/${userId}/suspend`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_suspended: suspend })
+      });
+      const data = await res.json();
+      adminMsg.textContent = res.ok ? (suspend ? 'User suspended.' : 'User unsuspended.') : (data.error || 'Failed to update status.');
+      if (res.ok) await loadAllUsers();
+    };
+
+    window.deleteUser = async function(userId, username) {
+      if (!confirm(`Permanently delete user "${username}" and all their tournament records?`)) return;
+      const res = await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
+      const data = await res.json();
+      adminMsg.textContent = res.ok ? `User "${username}" deleted.` : (data.error || 'Failed to delete user.');
+      if (res.ok) {
+        await loadAllUsers();
+        if (tSelect.value) await loadTournamentData(tSelect.value);
+      }
+    };
 
     async function loadTournaments() {
       const res = await fetch('/api/tournaments');
