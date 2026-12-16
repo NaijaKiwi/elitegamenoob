@@ -172,6 +172,12 @@ export default {
           return await handleUpdateMatch(request, env, Number(scoreMatch[1]));
         }
 
+        // Manually declare winner for a tied match
+        const winnerMatch = path.match(/^\/api\/admin\/matches\/(\d+)\/winner$/);
+        if (winnerMatch && method === 'PATCH') {
+          return await handleManualWinner(request, env, Number(winnerMatch[1]));
+        }
+
         // Auto-generate demo players (and optionally enroll them in a tournament)
         if (path === '/api/admin/demo-players' && method === 'POST') {
           const { count, tournament_id } = await request.json();
@@ -461,6 +467,24 @@ async function handleUpdateMatch(request, env, matchId) {
         winner_id = ?, status = 'completed'
     WHERE id = ?
   `).bind(p1_stars, p1_destruction, p1Sec, p2_stars, p2_destruction, p2Sec, winnerId, matchId).run();
+
+  await recalculateStandings(env.DB, match.tournament_id);
+  return json({ ok: true });
+}
+
+async function handleManualWinner(request, env, matchId) {
+  const { winner_id } = await request.json();
+  const match = await env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
+  if (!match) return json({ error: 'Match not found' }, 404);
+
+  const targetWinner = Number(winner_id);
+  if (targetWinner !== match.player1_id && targetWinner !== match.player2_id) {
+    return json({ error: 'Invalid winner selected for this match.' }, 400);
+  }
+
+  await env.DB.prepare(
+    "UPDATE matches SET winner_id = ?, status = 'completed' WHERE id = ?"
+  ).bind(targetWinner, matchId).run();
 
   await recalculateStandings(env.DB, match.tournament_id);
   return json({ ok: true });
