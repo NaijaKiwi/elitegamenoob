@@ -54,6 +54,7 @@
             <th>Points</th>
             <th>Stars</th>
             <th>Avg Dest %</th>
+            <th>Avg Time</th>
           </tr>
         </thead>
         <tbody id="standingsBody"></tbody>
@@ -86,11 +87,20 @@
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
     }
 
+    function formatTime(sec) {
+      const s = Math.round(Number(sec) || 0);
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
     async function init() {
       const meRes = await fetch('/api/auth/me');
       if (!meRes.ok) { window.location.href = '/index.html'; return; }
       const me = await meRes.json();
-      if (me.role === 'admin' || me.role === 'superadmin') document.getElementById('adminLink').style.display = 'inline-block';
+      if (me.role === 'admin' || me.role === 'superadmin') {
+        document.getElementById('adminLink').style.display = 'inline-block';
+      }
 
       const tRes = await fetch('/api/tournaments');
       const tournaments = await tRes.json();
@@ -120,14 +130,15 @@
           <td><strong>${p.points}</strong></td>
           <td>${p.stars_total}</td>
           <td>${Number(p.destruction_avg).toFixed(1)}%</td>
+          <td>${formatTime(p.time_avg)}</td>
         </tr>
-      `).join('') || '<tr><td colspan="7">No players joined yet.</td></tr>';
+      `).join('') || '<tr><td colspan="8">No players joined yet.</td></tr>';
 
       document.getElementById('matchesBody').innerHTML = data.matches.map(m => `
         <tr>
           <td>R${m.round_number}</td>
           <td>${esc(m.p1_name)}</td>
-          <td>${m.player2_id ? `${m.p1_stars}★ (${m.p1_destruction}%) vs ${m.p2_stars}★ (${m.p2_destruction}%)` : 'BYE (Auto Win)'}</td>
+          <td>${m.player2_id ? `${m.p1_stars}★ (${m.p1_destruction}%, ${formatTime(m.p1_time)}) vs ${m.p2_stars}★ (${m.p2_destruction}%, ${formatTime(m.p2_time)})` : 'BYE (Auto Win)'}</td>
           <td>${m.player2_id ? esc(m.p2_name) : '—'}</td>
           <td>${esc(m.status)}</td>
         </tr>
