@@ -54,7 +54,7 @@
         return;
       }
 
-      window.location.href = data.role === 'admin' ? '/admin.html' : '/hub.html';
+      window.location.href = (data.role === 'admin' || data.role === 'superadmin') ? '/admin.html' : '/hub.html';
     });
   </script>
 </body>
