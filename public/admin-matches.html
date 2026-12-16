@@ -33,6 +33,7 @@
     th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; white-space: nowrap; }
     th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
     #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
+    #adminMsg.error { color: #f87171; }
   </style>
 </head>
 <body>
@@ -80,11 +81,22 @@
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
     }
 
+    function showMsg(text, isError = false) {
+      adminMsg.textContent = text;
+      adminMsg.className = isError ? 'error' : '';
+    }
+
     function formatTime(sec) {
       const s = Math.round(Number(sec) || 0);
       const m = Math.floor(s / 60);
       const rem = s % 60;
       return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function parseTimeToSeconds(val) {
+      const match = String(val || '').trim().match(/^(\d{1,2}):([0-5]\d)$/);
+      if (!match) return 0;
+      return parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
     }
 
     async function init() {
@@ -121,6 +133,13 @@
         const p1Class = m.winner_id === m.player1_id ? 'winner' : '';
         const p2Class = m.winner_id === m.player2_id ? 'winner' : '';
 
+        const p1sVal = isDone ? m.p1_stars : '';
+        const p1dVal = isDone ? m.p1_destruction : '';
+        const p1tVal = isDone ? formatTime(m.p1_time) : '';
+        const p2sVal = isDone ? m.p2_stars : '';
+        const p2dVal = isDone ? m.p2_destruction : '';
+        const p2tVal = isDone ? formatTime(m.p2_time) : '';
+
         let badge = '<span class="badge badge-pending">Pending</span>';
         if (isTied) badge = '<span class="badge badge-tied">Tied</span>';
         else if (isDone) badge = '<span class="badge badge-completed">Completed</span>';
@@ -141,15 +160,15 @@
             <td>R${m.round_number}</td>
             <td class="${p1Class}">${esc(m.p1_name)}</td>
             <td>
-              <input class="score-input" type="number" min="0" max="3" id="p1s-${m.id}" value="${m.p1_stars}" ${dis} /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p1d-${m.id}" value="${m.p1_destruction}" ${dis} /> %
-              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p1t-${m.id}" value="${formatTime(m.p1_time)}" ${dis} />
+              <input class="score-input" type="number" min="0" max="3" placeholder="0-3" id="p1s-${m.id}" value="${p1sVal}" ${dis} required /> ★
+              <input class="score-input" type="number" min="0" max="100" step="0.1" placeholder="0-100" id="p1d-${m.id}" value="${p1dVal}" ${dis} required /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:[0-5]\\d" placeholder="mm:ss" id="p1t-${m.id}" value="${p1tVal}" ${dis} required />
             </td>
             <td class="${p2Class}">${esc(m.p2_name)}</td>
             <td>
-              <input class="score-input" type="number" min="0" max="3" id="p2s-${m.id}" value="${m.p2_stars}" ${dis} /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p2d-${m.id}" value="${m.p2_destruction}" ${dis} /> %
-              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p2t-${m.id}" value="${formatTime(m.p2_time)}" ${dis} />
+              <input class="score-input" type="number" min="0" max="3" placeholder="0-3" id="p2s-${m.id}" value="${p2sVal}" ${dis} required /> ★
+              <input class="score-input" type="number" min="0" max="100" step="0.1" placeholder="0-100" id="p2d-${m.id}" value="${p2dVal}" ${dis} required /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:[0-5]\\d" placeholder="mm:ss" id="p2t-${m.id}" value="${p2tVal}" ${dis} required />
             </td>
             <td>${badge}</td>
             <td id="actions-${m.id}">${actionBtns}</td>
@@ -169,21 +188,55 @@
     };
 
     window.saveMatch = async function(matchId) {
+      const p1sRaw = document.getElementById(`p1s-${matchId}`).value.trim();
+      const p1dRaw = document.getElementById(`p1d-${matchId}`).value.trim();
+      const p1tRaw = document.getElementById(`p1t-${matchId}`).value.trim();
+      const p2sRaw = document.getElementById(`p2s-${matchId}`).value.trim();
+      const p2dRaw = document.getElementById(`p2d-${matchId}`).value.trim();
+      const p2tRaw = document.getElementById(`p2t-${matchId}`).value.trim();
+
+      if (!p1sRaw || !p1dRaw || !p1tRaw || !p2sRaw || !p2dRaw || !p2tRaw) {
+        showMsg('Please enter Stars, Destruction %, and Time for both players before saving.', true);
+        return;
+      }
+
+      const p1s = Number(p1sRaw);
+      const p1d = Number(p1dRaw);
+      const p2s = Number(p2sRaw);
+      const p2d = Number(p2dRaw);
+
+      if (p1s < 0 || p1s > 3 || p2s < 0 || p2s > 3) {
+        showMsg('Stars must be between 0 and 3.', true);
+        return;
+      }
+      if (p1d < 0 || p1d > 100 || p2d < 0 || p2d > 100) {
+        showMsg('Destruction % must be between 0 and 100.', true);
+        return;
+      }
+      if (parseTimeToSeconds(p1tRaw) <= 0 || parseTimeToSeconds(p2tRaw) <= 0) {
+        showMsg('Time must be in mm:ss format and greater than 00:00 for both players.', true);
+        return;
+      }
+
       const res = await fetch(`/api/admin/matches/${matchId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          p1_stars: Number(document.getElementById(`p1s-${matchId}`).value),
-          p1_destruction: Number(document.getElementById(`p1d-${matchId}`).value),
-          p1_time: document.getElementById(`p1t-${matchId}`).value.trim(),
-          p2_stars: Number(document.getElementById(`p2s-${matchId}`).value),
-          p2_destruction: Number(document.getElementById(`p2d-${matchId}`).value),
-          p2_time: document.getElementById(`p2t-${matchId}`).value.trim()
+          p1_stars: p1s,
+          p1_destruction: p1d,
+          p1_time: p1tRaw,
+          p2_stars: p2s,
+          p2_destruction: p2d,
+          p2_time: p2tRaw
         })
       });
       const data = await res.json();
-      adminMsg.textContent = res.ok ? 'Match result saved & standings recalculated!' : (data.error || 'Error saving match.');
-      if (res.ok) await loadMatches(tSelect.value);
+      if (res.ok) {
+        showMsg('Match result saved & standings recalculated!');
+        await loadMatches(tSelect.value);
+      } else {
+        showMsg(data.error || 'Error saving match.', true);
+      }
     };
 
     window.declareWinner = async function(matchId, winnerId, winnerName) {
@@ -194,8 +247,12 @@
         body: JSON.stringify({ winner_id: winnerId })
       });
       const data = await res.json();
-      adminMsg.textContent = res.ok ? `"${winnerName}" declared winner & standings updated!` : (data.error || 'Error declaring winner.');
-      if (res.ok) await loadMatches(tSelect.value);
+      if (res.ok) {
+        showMsg(`"${winnerName}" declared winner & standings updated!`);
+        await loadMatches(tSelect.value);
+      } else {
+        showMsg(data.error || 'Error declaring winner.', true);
+      }
     };
 
     tSelect.addEventListener('change', () => { if (tSelect.value) loadMatches(tSelect.value); });
