@@ -6,7 +6,7 @@
   <title>Admin - Match Results</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
-    .container { max-width: 1200px; margin: 0 auto; }
+    .container { max-width: 1250px; margin: 0 auto; }
     header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
     h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
     .nav { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
@@ -19,13 +19,14 @@
     select { min-width: 260px; margin-bottom: 1rem; }
     .score-input { width: 52px; }
     .time-input { width: 58px; text-align: center; }
-    .btn { padding: 0.45rem 0.85rem; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; font-size: 0.85rem; margin-right: 0.25rem; }
+    .btn { padding: 0.45rem 0.8rem; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; font-size: 0.82rem; margin-right: 0.25rem; margin-bottom: 0.2rem; }
     .btn-gold { background: #f59e0b; color: #0f172a; }
     .btn-blue { background: #38bdf8; color: #0f172a; }
     .btn-green { background: #22c55e; color: #0f172a; }
     .btn-gray { background: #475569; color: #fff; }
     .badge { padding: 0.2rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
     .badge-pending { background: #854d0e; color: #fde047; }
+    .badge-tied { background: #9a3412; color: #fdba74; }
     .badge-completed { background: #166534; color: #86efac; }
     .winner { color: #4ade80; font-weight: bold; }
     table { width: 100%; border-collapse: collapse; }
@@ -115,15 +116,25 @@
         }
 
         const isDone = m.status === 'completed';
+        const isTied = isDone && !m.winner_id;
         const dis = isDone ? 'disabled' : '';
         const p1Class = m.winner_id === m.player1_id ? 'winner' : '';
         const p2Class = m.winner_id === m.player2_id ? 'winner' : '';
-        const badge = isDone
-          ? '<span class="badge badge-completed">Completed</span>'
-          : '<span class="badge badge-pending">Pending</span>';
-        const actionBtns = isDone
-          ? `<button class="btn btn-blue" onclick="enableEdit(${m.id})">Edit</button>`
-          : `<button class="btn btn-gold" onclick="saveMatch(${m.id})">Save</button>`;
+
+        let badge = '<span class="badge badge-pending">Pending</span>';
+        if (isTied) badge = '<span class="badge badge-tied">Tied</span>';
+        else if (isDone) badge = '<span class="badge badge-completed">Completed</span>';
+
+        let actionBtns = `<button class="btn btn-gold" onclick="saveMatch(${m.id})">Save</button>`;
+        if (isTied) {
+          actionBtns = `
+            <button class="btn btn-green" onclick="declareWinner(${m.id}, ${m.player1_id}, '${esc(m.p1_name)}')">Win: ${esc(m.p1_name)}</button>
+            <button class="btn btn-green" onclick="declareWinner(${m.id}, ${m.player2_id}, '${esc(m.p2_name)}')">Win: ${esc(m.p2_name)}</button>
+            <button class="btn btn-blue" onclick="enableEdit(${m.id})">Edit</button>
+          `;
+        } else if (isDone) {
+          actionBtns = `<button class="btn btn-blue" onclick="enableEdit(${m.id})">Edit</button>`;
+        }
 
         return `
           <tr id="row-${m.id}">
@@ -172,6 +183,18 @@
       });
       const data = await res.json();
       adminMsg.textContent = res.ok ? 'Match result saved & standings recalculated!' : (data.error || 'Error saving match.');
+      if (res.ok) await loadMatches(tSelect.value);
+    };
+
+    window.declareWinner = async function(matchId, winnerId, winnerName) {
+      if (!confirm(`Declare "${winnerName}" as the manual tiebreaker winner?`)) return;
+      const res = await fetch(`/api/admin/matches/${matchId}/winner`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ winner_id: winnerId })
+      });
+      const data = await res.json();
+      adminMsg.textContent = res.ok ? `"${winnerName}" declared winner & standings updated!` : (data.error || 'Error declaring winner.');
       if (res.ok) await loadMatches(tSelect.value);
     };
 
