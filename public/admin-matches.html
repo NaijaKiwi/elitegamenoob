@@ -6,7 +6,7 @@
   <title>Admin - Match Results</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
-    .container { max-width: 1150px; margin: 0 auto; }
+    .container { max-width: 1200px; margin: 0 auto; }
     header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
     h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
     .nav { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
@@ -15,10 +15,19 @@
     .card { background: #1e293b; padding: 1.25rem; border-radius: 10px; overflow-x: auto; }
     h2 { margin-top: 0; color: #38bdf8; font-size: 1.2rem; }
     select, input { padding: 0.45rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; }
+    input:disabled { background: #1e293b; color: #94a3b8; border-color: #334155; cursor: not-allowed; }
     select { min-width: 260px; margin-bottom: 1rem; }
     .score-input { width: 52px; }
     .time-input { width: 58px; text-align: center; }
-    .btn-gold { padding: 0.45rem 0.9rem; background: #f59e0b; color: #0f172a; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; }
+    .btn { padding: 0.45rem 0.85rem; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; font-size: 0.85rem; margin-right: 0.25rem; }
+    .btn-gold { background: #f59e0b; color: #0f172a; }
+    .btn-blue { background: #38bdf8; color: #0f172a; }
+    .btn-green { background: #22c55e; color: #0f172a; }
+    .btn-gray { background: #475569; color: #fff; }
+    .badge { padding: 0.2rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
+    .badge-pending { background: #854d0e; color: #fde047; }
+    .badge-completed { background: #166534; color: #86efac; }
+    .winner { color: #4ade80; font-weight: bold; }
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; white-space: nowrap; }
     th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
@@ -53,6 +62,7 @@
             <th>P1 Stars / % / Time (mm:ss)</th>
             <th>Player 2</th>
             <th>P2 Stars / % / Time (mm:ss)</th>
+            <th>Status</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -93,28 +103,59 @@
       const data = await res.json();
       document.getElementById('adminMatchesBody').innerHTML = data.matches.map(m => {
         if (!m.player2_id) {
-          return `<tr><td>R${m.round_number}</td><td>${esc(m.p1_name)}</td><td colspan="3">BYE (Auto Win)</td><td>Done</td></tr>`;
+          return `
+            <tr>
+              <td>R${m.round_number}</td>
+              <td class="winner">${esc(m.p1_name)}</td>
+              <td colspan="3">BYE (Auto Win)</td>
+              <td><span class="badge badge-completed">Completed</span></td>
+              <td>—</td>
+            </tr>
+          `;
         }
+
+        const isDone = m.status === 'completed';
+        const dis = isDone ? 'disabled' : '';
+        const p1Class = m.winner_id === m.player1_id ? 'winner' : '';
+        const p2Class = m.winner_id === m.player2_id ? 'winner' : '';
+        const badge = isDone
+          ? '<span class="badge badge-completed">Completed</span>'
+          : '<span class="badge badge-pending">Pending</span>';
+        const actionBtns = isDone
+          ? `<button class="btn btn-blue" onclick="enableEdit(${m.id})">Edit</button>`
+          : `<button class="btn btn-gold" onclick="saveMatch(${m.id})">Save</button>`;
+
         return `
-          <tr>
+          <tr id="row-${m.id}">
             <td>R${m.round_number}</td>
-            <td>${esc(m.p1_name)}</td>
+            <td class="${p1Class}">${esc(m.p1_name)}</td>
             <td>
-              <input class="score-input" type="number" min="0" max="3" id="p1s-${m.id}" value="${m.p1_stars}" /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p1d-${m.id}" value="${m.p1_destruction}" /> %
-              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p1t-${m.id}" value="${formatTime(m.p1_time)}" />
+              <input class="score-input" type="number" min="0" max="3" id="p1s-${m.id}" value="${m.p1_stars}" ${dis} /> ★
+              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p1d-${m.id}" value="${m.p1_destruction}" ${dis} /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p1t-${m.id}" value="${formatTime(m.p1_time)}" ${dis} />
             </td>
-            <td>${esc(m.p2_name)}</td>
+            <td class="${p2Class}">${esc(m.p2_name)}</td>
             <td>
-              <input class="score-input" type="number" min="0" max="3" id="p2s-${m.id}" value="${m.p2_stars}" /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p2d-${m.id}" value="${m.p2_destruction}" /> %
-              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p2t-${m.id}" value="${formatTime(m.p2_time)}" />
+              <input class="score-input" type="number" min="0" max="3" id="p2s-${m.id}" value="${m.p2_stars}" ${dis} /> ★
+              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p2d-${m.id}" value="${m.p2_destruction}" ${dis} /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p2t-${m.id}" value="${formatTime(m.p2_time)}" ${dis} />
             </td>
-            <td><button class="btn-gold" onclick="saveMatch(${m.id})">Save</button></td>
+            <td>${badge}</td>
+            <td id="actions-${m.id}">${actionBtns}</td>
           </tr>
         `;
-      }).join('') || '<tr><td colspan="6">No matches yet.</td></tr>';
+      }).join('') || '<tr><td colspan="7">No matches yet.</td></tr>';
     }
+
+    window.enableEdit = function(matchId) {
+      ['p1s', 'p1d', 'p1t', 'p2s', 'p2d', 'p2t'].forEach(prefix => {
+        document.getElementById(`${prefix}-${matchId}`).disabled = false;
+      });
+      document.getElementById(`actions-${matchId}`).innerHTML = `
+        <button class="btn btn-green" onclick="saveMatch(${matchId})">Update</button>
+        <button class="btn btn-gray" onclick="loadMatches(tSelect.value)">Cancel</button>
+      `;
+    };
 
     window.saveMatch = async function(matchId) {
       const res = await fetch(`/api/admin/matches/${matchId}`, {
@@ -130,7 +171,8 @@
         })
       });
       const data = await res.json();
-      adminMsg.textContent = res.ok ? 'Match result saved & standings updated!' : (data.error || 'Error saving match.');
+      adminMsg.textContent = res.ok ? 'Match result saved & standings recalculated!' : (data.error || 'Error saving match.');
+      if (res.ok) await loadMatches(tSelect.value);
     };
 
     tSelect.addEventListener('change', () => { if (tSelect.value) loadMatches(tSelect.value); });
