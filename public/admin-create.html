@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin - Create Tournament</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
+    .nav { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    .nav a, .nav button { background: #334155; color: #fff; border: none; padding: 0.45rem 0.85rem; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 0.88rem; }
+    .nav a.active { background: #f59e0b; color: #0f172a; font-weight: bold; }
+    .card { background: #1e293b; padding: 1.5rem; border-radius: 10px; max-width: 520px; }
+    h2 { margin-top: 0; color: #38bdf8; font-size: 1.2rem; }
+    label { display: block; margin-top: 1rem; font-size: 0.9rem; color: #cbd5e1; }
+    input { width: 100%; padding: 0.65rem; margin-top: 0.35rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; box-sizing: border-box; }
+    .btn-gold { margin-top: 1.25rem; padding: 0.7rem 1.2rem; background: #f59e0b; color: #0f172a; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; }
+    #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Admin Panel</h1>
+      <nav class="nav">
+        <a href="/admin.html">Manage</a>
+        <a href="/admin-create.html" class="active">Create</a>
+        <a href="/admin-players.html">Signups</a>
+        <a href="/admin-matches.html">Matches</a>
+        <a href="/admin-users.html">Users</a>
+        <a href="/hub.html">Player View</a>
+        <button id="logoutBtn">Logout</button>
+      </nav>
+    </header>
+
+    <div id="adminMsg"></div>
+
+    <div class="card">
+      <h2>Create New Tournament</h2>
+      <form id="createForm">
+        <label for="tName">Tournament Name</label>
+        <input type="text" id="tName" placeholder="e.g. Winter Cup" required />
+
+        <label for="tRounds">Max Swiss Rounds</label>
+        <input type="number" id="tRounds" value="5" min="1" max="15" required />
+
+        <button type="submit" class="btn-gold">Create Tournament</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const adminMsg = document.getElementById('adminMsg');
+
+    async function init() {
+      const meRes = await fetch('/api/auth/me');
+      if (!meRes.ok) { window.location.href = '/index.html'; return; }
+      const me = await meRes.json();
+      if (me.role !== 'admin' && me.role !== 'superadmin') { window.location.href = '/hub.html'; }
+    }
+
+    document.getElementById('createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/admin/tournaments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('tName').value.trim(),
+          max_swiss_rounds: Number(document.getElementById('tRounds').value)
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        adminMsg.textContent = 'Tournament created!';
+        document.getElementById('tName').value = '';
+      } else {
+        adminMsg.textContent = data.error || 'Failed to create tournament.';
+      }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/index.html';
+    });
+
+    init();
+  </script>
+</body>
+</html>
