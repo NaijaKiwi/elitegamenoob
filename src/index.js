@@ -440,24 +440,54 @@ async function handleGenerateSwissRound(env, tournamentId) {
 async function handleUpdateMatch(request, env, matchId) {
   const { p1_stars, p1_destruction, p1_time, p2_stars, p2_destruction, p2_time } = await request.json();
 
-  const match = await env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
-  if (!match) return json({ error: 'Match not found' }, 404);
+  if (
+    p1_stars === undefined || p1_stars === null || p1_stars === '' ||
+    p1_destruction === undefined || p1_destruction === null || p1_destruction === '' ||
+    !p1_time ||
+    p2_stars === undefined || p2_stars === null || p2_stars === '' ||
+    p2_destruction === undefined || p2_destruction === null || p2_destruction === '' ||
+    !p2_time
+  ) {
+    return json({ error: 'All 3 parameters (Stars, Destruction %, and Time) are required for both players.' }, 400);
+  }
+
+  const s1 = Number(p1_stars);
+  const d1 = Number(p1_destruction);
+  const s2 = Number(p2_stars);
+  const d2 = Number(p2_destruction);
+
+  if (
+    Number.isNaN(s1) || s1 < 0 || s1 > 3 ||
+    Number.isNaN(s2) || s2 < 0 || s2 > 3 ||
+    Number.isNaN(d1) || d1 < 0 || d1 > 100 ||
+    Number.isNaN(d2) || d2 < 0 || d2 > 100
+  ) {
+    return json({ error: 'Stars must be 0–3 and Destruction % must be 0–100.' }, 400);
+  }
 
   const p1Sec = parseTimeToSeconds(p1_time);
   const p2Sec = parseTimeToSeconds(p2_time);
 
+  if (p1Sec <= 0 || p2Sec <= 0) {
+    return json({ error: 'Attack time must be in mm:ss format and greater than 00:00 for both players.' }, 400);
+  }
+
+  const match = await env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
+  if (!match) return json({ error: 'Match not found' }, 404);
+
   let winnerId = null;
-  if (p1_stars > p2_stars) {
+  if (s1 > s2) {
     winnerId = match.player1_id;
-  } else if (p2_stars > p1_stars) {
+  } else if (s2 > s1) {
     winnerId = match.player2_id;
-  } else if (p1_destruction > p2_destruction) {
+  } else if (d1 > d2) {
     winnerId = match.player1_id;
-  } else if (p2_destruction > p1_destruction) {
+  } else if (d2 > d1) {
     winnerId = match.player2_id;
-  } else if (p1Sec > 0 && p2Sec > 0) {
-    if (p1Sec < p2Sec) winnerId = match.player1_id;
-    else if (p2Sec < p1Sec) winnerId = match.player2_id;
+  } else if (p1Sec < p2Sec) {
+    winnerId = match.player1_id;
+  } else if (p2Sec < p1Sec) {
+    winnerId = match.player2_id;
   }
 
   await env.DB.prepare(`
@@ -466,7 +496,7 @@ async function handleUpdateMatch(request, env, matchId) {
         p2_stars = ?, p2_destruction = ?, p2_time = ?,
         winner_id = ?, status = 'completed'
     WHERE id = ?
-  `).bind(p1_stars, p1_destruction, p1Sec, p2_stars, p2_destruction, p2Sec, winnerId, matchId).run();
+  `).bind(s1, d1, p1Sec, s2, d2, p2Sec, winnerId, matchId).run();
 
   await recalculateStandings(env.DB, match.tournament_id);
   return json({ ok: true });
@@ -547,11 +577,11 @@ async function recalculateStandings(db, tournamentId) {
 // ==========================================
 
 function parseTimeToSeconds(val) {
-  if (typeof val === 'number') return val;
-  const parts = String(val || '0:00').trim().split(':');
-  if (parts.length !== 2) return 0;
-  const mins = parseInt(parts[0], 10) || 0;
-  const secs = parseInt(parts[1], 10) || 0;
+  if (typeof val === 'number') return val > 0 ? val : 0;
+  const match = String(val || '').trim().match(/^(\d{1,2}):([0-5]\d)$/);
+  if (!match) return 0;
+  const mins = parseInt(match[1], 10);
+  const secs = parseInt(match[2], 10);
   return mins * 60 + secs;
 }
 
