@@ -3,127 +3,55 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CoC Tournament - Admin Panel</title>
+  <title>Admin - Manage Tournament</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
-    .container { max-width: 1150px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
     h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
-    .nav a, .nav button { background: #334155; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; text-decoration: none; margin-left: 0.5rem; }
-    .card { background: #1e293b; padding: 1.25rem; border-radius: 10px; margin-bottom: 1.5rem; overflow-x: auto; }
-    h2 { margin-top: 0; color: #38bdf8; font-size: 1.15rem; }
+    .nav { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    .nav a, .nav button { background: #334155; color: #fff; border: none; padding: 0.45rem 0.85rem; border-radius: 6px; cursor: pointer; text-decoration: none; font-size: 0.88rem; }
+    .nav a.active { background: #f59e0b; color: #0f172a; font-weight: bold; }
+    .card { background: #1e293b; padding: 1.5rem; border-radius: 10px; }
+    h2 { margin-top: 0; color: #38bdf8; font-size: 1.2rem; }
     .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
-    input, select { padding: 0.55rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; }
-    button { padding: 0.55rem 1rem; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
-    .btn-sm { padding: 0.35rem 0.65rem; font-size: 0.8rem; margin-right: 0.3rem; }
-    .btn-gold { background: #f59e0b; color: #0f172a; }
-    .btn-blue { background: #38bdf8; color: #0f172a; }
+    select { padding: 0.6rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; min-width: 260px; }
+    button { padding: 0.6rem 1.1rem; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
     .btn-red { background: #ef4444; color: #fff; }
-    .btn-gray { background: #475569; color: #fff; }
     .btn-green { background: #22c55e; color: #0f172a; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-    th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; }
-    th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
-    .score-input { width: 55px; }
-    .badge { padding: 0.2rem 0.45rem; border-radius: 4px; font-size: 0.75rem; font-weight: bold; text-transform: uppercase; }
-    .badge-active { background: #166534; color: #86efac; }
-    .badge-suspended { background: #991b1b; color: #fca5a5; }
     #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>Admin Control Panel</h1>
-      <div class="nav">
+      <h1>Admin Panel</h1>
+      <nav class="nav">
+        <a href="/admin.html" class="active">Manage</a>
+        <a href="/admin-create.html">Create</a>
+        <a href="/admin-players.html">Signups</a>
+        <a href="/admin-matches.html">Matches</a>
+        <a href="/admin-users.html">Users</a>
         <a href="/hub.html">Player View</a>
         <button id="logoutBtn">Logout</button>
-      </div>
+      </nav>
     </header>
 
     <div id="adminMsg"></div>
 
-    <!-- Create Tournament -->
-    <div class="card">
-      <h2>Create New Tournament</h2>
-      <form id="createForm" class="row">
-        <input type="text" id="tName" placeholder="Tournament Name (e.g. Winter Cup)" required style="min-width:250px;" />
-        <input type="number" id="tRounds" value="5" min="1" max="15" required style="width:100px;" title="Max Swiss Rounds" />
-        <button type="submit" class="btn-gold">Create Tournament</button>
-      </form>
-    </div>
-
-    <!-- Manage Selected Tournament -->
     <div class="card">
       <h2>Manage Tournament</h2>
       <div class="row">
-        <select id="tSelect" style="min-width:250px;"></select>
+        <select id="tSelect"></select>
         <button id="closeBtn" class="btn-red">Close Signups</button>
         <button id="nextRoundBtn" class="btn-green">Generate Next Swiss Round</button>
       </div>
-    </div>
-
-    <!-- Signed-Up Players -->
-    <div class="card">
-      <h2>Signed-Up Players (<span id="playerCount">0</span>)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Player</th>
-            <th>CoC Tag</th>
-            <th>TH</th>
-            <th>Points</th>
-            <th>Stars</th>
-            <th>Avg Dest %</th>
-          </tr>
-        </thead>
-        <tbody id="adminPlayersBody"></tbody>
-      </table>
-    </div>
-
-    <!-- Enter Match Results -->
-    <div class="card">
-      <h2>Match Results Entry</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Round</th>
-            <th>Player 1</th>
-            <th>P1 Stars / %</th>
-            <th>Player 2</th>
-            <th>P2 Stars / %</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody id="adminMatchesBody"></tbody>
-      </table>
-    </div>
-
-    <!-- All Registered Website Users -->
-    <div class="card">
-      <h2>All Registered Users (<span id="totalUsersCount">0</span>)</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>Username</th>
-            <th>Email</th>
-            <th>CoC Tag</th>
-            <th>TH</th>
-            <th>Role</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="allUsersBody"></tbody>
-      </table>
     </div>
   </div>
 
   <script>
     const tSelect = document.getElementById('tSelect');
     const adminMsg = document.getElementById('adminMsg');
-    let currentUser = null;
 
     function esc(str) {
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -132,175 +60,21 @@
     async function init() {
       const meRes = await fetch('/api/auth/me');
       if (!meRes.ok) { window.location.href = '/index.html'; return; }
-      currentUser = await meRes.json();
-      if (currentUser.role !== 'admin' && currentUser.role !== 'superadmin') {
-        window.location.href = '/hub.html';
-        return;
-      }
+      const me = await meRes.json();
+      if (me.role !== 'admin' && me.role !== 'superadmin') { window.location.href = '/hub.html'; return; }
       await loadTournaments();
-      await loadAllUsers();
     }
-
-    async function loadAllUsers() {
-      const res = await fetch('/api/admin/users');
-      if (!res.ok) return;
-      const users = await res.json();
-      document.getElementById('totalUsersCount').textContent = users.length;
-
-      document.getElementById('allUsersBody').innerHTML = users.map(u => {
-        const isSelf = u.id === currentUser.id;
-        const isSuperTarget = u.role === 'superadmin';
-        const statusBadge = u.is_suspended
-          ? '<span class="badge badge-suspended">Suspended</span>'
-          : '<span class="badge badge-active">Active</span>';
-
-        let actions = '—';
-        if (!isSelf && !isSuperTarget) {
-          const roleBtn = u.role === 'admin'
-            ? `<button class="btn-sm btn-gray" onclick="setRole(${u.id}, 'player')">Remove Admin</button>`
-            : `<button class="btn-sm btn-blue" onclick="setRole(${u.id}, 'admin')">Make Admin</button>`;
-
-          let superBtns = '';
-          if (currentUser.role === 'superadmin') {
-            const suspBtn = u.is_suspended
-              ? `<button class="btn-sm btn-green" onclick="setSuspended(${u.id}, false)">Unsuspend</button>`
-              : `<button class="btn-sm btn-gold" onclick="setSuspended(${u.id}, true)">Suspend</button>`;
-            const delBtn = `<button class="btn-sm btn-red" onclick="deleteUser(${u.id}, '${esc(u.username)}')">Delete</button>`;
-            superBtns = suspBtn + delBtn;
-          }
-          actions = roleBtn + superBtns;
-        }
-
-        return `
-          <tr>
-            <td>${esc(u.username)}</td>
-            <td>${esc(u.email)}</td>
-            <td>${esc(u.coc_tag)}</td>
-            <td>TH${esc(u.town_hall)}</td>
-            <td><strong>${esc(u.role)}</strong></td>
-            <td>${statusBadge}</td>
-            <td>${actions}</td>
-          </tr>
-        `;
-      }).join('') || '<tr><td colspan="7">No registered users yet.</td></tr>';
-    }
-
-    window.setRole = async function(userId, newRole) {
-      const res = await fetch(`/api/admin/users/${userId}/role`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: newRole })
-      });
-      const data = await res.json();
-      adminMsg.textContent = res.ok ? `User role updated to ${newRole}!` : (data.error || 'Failed to update role.');
-      if (res.ok) await loadAllUsers();
-    };
-
-    window.setSuspended = async function(userId, suspend) {
-      const res = await fetch(`/api/admin/users/${userId}/suspend`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_suspended: suspend })
-      });
-      const data = await res.json();
-      adminMsg.textContent = res.ok ? (suspend ? 'User suspended.' : 'User unsuspended.') : (data.error || 'Failed to update status.');
-      if (res.ok) await loadAllUsers();
-    };
-
-    window.deleteUser = async function(userId, username) {
-      if (!confirm(`Permanently delete user "${username}" and all their tournament records?`)) return;
-      const res = await fetch(`/api/admin/users/${userId}`, { method: 'DELETE' });
-      const data = await res.json();
-      adminMsg.textContent = res.ok ? `User "${username}" deleted.` : (data.error || 'Failed to delete user.');
-      if (res.ok) {
-        await loadAllUsers();
-        if (tSelect.value) await loadTournamentData(tSelect.value);
-      }
-    };
 
     async function loadTournaments() {
       const res = await fetch('/api/tournaments');
       const list = await res.json();
-      tSelect.innerHTML = list.map(t => `<option value="${t.id}">${esc(t.name)} [${esc(t.status)} - R${t.current_round}]</option>`).join('');
-      if (list.length) loadTournamentData(list[0].id);
+      tSelect.innerHTML = list.length
+        ? list.map(t => `<option value="${t.id}">${esc(t.name)} [${esc(t.status)} - R${t.current_round}/${t.max_swiss_rounds}]</option>`).join('')
+        : '<option value="">No tournaments yet</option>';
     }
-
-    async function loadTournamentData(id) {
-      const res = await fetch(`/api/tournaments/${id}`);
-      const data = await res.json();
-
-      const players = data.standings || [];
-      document.getElementById('playerCount').textContent = players.length;
-      document.getElementById('adminPlayersBody').innerHTML = players.map((p, i) => `
-        <tr>
-          <td>${i + 1}</td>
-          <td>${esc(p.username)}</td>
-          <td>${esc(p.coc_tag)}</td>
-          <td>TH${esc(p.town_hall)}</td>
-          <td><strong>${p.points}</strong></td>
-          <td>${p.stars_total}</td>
-          <td>${Number(p.destruction_avg).toFixed(1)}%</td>
-        </tr>
-      `).join('') || '<tr><td colspan="7">No players signed up yet.</td></tr>';
-
-      const tbody = document.getElementById('adminMatchesBody');
-      tbody.innerHTML = data.matches.map(m => {
-        if (!m.player2_id) {
-          return `<tr><td>R${m.round_number}</td><td>${esc(m.p1_name)}</td><td colspan="3">BYE (Auto Win)</td><td>Done</td></tr>`;
-        }
-        return `
-          <tr>
-            <td>R${m.round_number}</td>
-            <td>${esc(m.p1_name)}</td>
-            <td>
-              <input class="score-input" type="number" min="0" max="3" id="p1s-${m.id}" value="${m.p1_stars}" /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p1d-${m.id}" value="${m.p1_destruction}" /> %
-            </td>
-            <td>${esc(m.p2_name)}</td>
-            <td>
-              <input class="score-input" type="number" min="0" max="3" id="p2s-${m.id}" value="${m.p2_stars}" /> ★
-              <input class="score-input" type="number" min="0" max="100" step="0.1" id="p2d-${m.id}" value="${m.p2_destruction}" /> %
-            </td>
-            <td><button class="btn-gold" onclick="saveMatch(${m.id})">Save</button></td>
-          </tr>
-        `;
-      }).join('') || '<tr><td colspan="6">No matches yet.</td></tr>';
-    }
-
-    window.saveMatch = async function(matchId) {
-      const res = await fetch(`/api/admin/matches/${matchId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          p1_stars: Number(document.getElementById(`p1s-${matchId}`).value),
-          p1_destruction: Number(document.getElementById(`p1d-${matchId}`).value),
-          p2_stars: Number(document.getElementById(`p2s-${matchId}`).value),
-          p2_destruction: Number(document.getElementById(`p2d-${matchId}`).value)
-        })
-      });
-      const data = await res.json();
-      adminMsg.textContent = res.ok ? 'Match result saved & standings updated!' : (data.error || 'Error saving match.');
-      if (res.ok) loadTournamentData(tSelect.value);
-    };
-
-    document.getElementById('createForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const res = await fetch('/api/admin/tournaments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('tName').value.trim(),
-          max_swiss_rounds: Number(document.getElementById('tRounds').value)
-        })
-      });
-      if (res.ok) {
-        adminMsg.textContent = 'Tournament created!';
-        document.getElementById('tName').value = '';
-        await loadTournaments();
-      }
-    });
 
     document.getElementById('closeBtn').addEventListener('click', async () => {
+      if (!tSelect.value) return;
       const res = await fetch(`/api/admin/tournaments/${tSelect.value}/close`, { method: 'PATCH' });
       const data = await res.json();
       adminMsg.textContent = res.ok ? 'Signups closed! Tournament is now active.' : (data.error || 'Failed to close.');
@@ -308,13 +82,12 @@
     });
 
     document.getElementById('nextRoundBtn').addEventListener('click', async () => {
+      if (!tSelect.value) return;
       const res = await fetch(`/api/admin/tournaments/${tSelect.value}/generate-round`, { method: 'POST' });
       const data = await res.json();
       adminMsg.textContent = res.ok ? `Round ${data.round} matchups generated!` : (data.error || 'Failed to generate round.');
-      await loadTournamentData(tSelect.value);
+      await loadTournaments();
     });
-
-    tSelect.addEventListener('change', () => { if (tSelect.value) loadTournamentData(tSelect.value); });
 
     document.getElementById('logoutBtn').addEventListener('click', async () => {
       await fetch('/api/auth/logout', { method: 'POST' });
