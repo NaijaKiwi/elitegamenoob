@@ -1,0 +1,12 @@
+name = "elitegamenoob"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "elitegamenoob"
+database_id = "a6afd341-3cb4-4faa-8666-430490938365"
