@@ -90,7 +90,7 @@
       const meRes = await fetch('/api/auth/me');
       if (!meRes.ok) { window.location.href = '/index.html'; return; }
       const me = await meRes.json();
-      if (me.role === 'admin') document.getElementById('adminLink').style.display = 'inline-block';
+      if (me.role === 'admin' || me.role === 'superadmin') document.getElementById('adminLink').style.display = 'inline-block';
 
       const tRes = await fetch('/api/tournaments');
       const tournaments = await tRes.json();
