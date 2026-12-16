@@ -93,6 +93,24 @@
         <tbody id="adminMatchesBody"></tbody>
       </table>
     </div>
+
+    <!-- All Registered Website Users -->
+    <div class="card">
+      <h2>All Registered Users (<span id="totalUsersCount">0</span>)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Email</th>
+            <th>CoC Tag</th>
+            <th>TH</th>
+            <th>Role</th>
+            <th>Joined</th>
+          </tr>
+        </thead>
+        <tbody id="allUsersBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <script>
@@ -109,6 +127,24 @@
       const me = await meRes.json();
       if (me.role !== 'admin') { window.location.href = '/hub.html'; return; }
       await loadTournaments();
+      await loadAllUsers();
+    }
+
+    async function loadAllUsers() {
+      const res = await fetch('/api/admin/users');
+      if (!res.ok) return;
+      const users = await res.json();
+      document.getElementById('totalUsersCount').textContent = users.length;
+      document.getElementById('allUsersBody').innerHTML = users.map(u => `
+        <tr>
+          <td>${esc(u.username)}</td>
+          <td>${esc(u.email)}</td>
+          <td>${esc(u.coc_tag)}</td>
+          <td>TH${esc(u.town_hall)}</td>
+          <td>${esc(u.role)}</td>
+          <td>${esc(u.created_at)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="6">No registered users yet.</td></tr>';
     }
 
     async function loadTournaments() {
@@ -122,7 +158,6 @@
       const res = await fetch(`/api/tournaments/${id}`);
       const data = await res.json();
 
-      // Populate Signed-Up Players table
       const players = data.standings || [];
       document.getElementById('playerCount').textContent = players.length;
       document.getElementById('adminPlayersBody').innerHTML = players.map((p, i) => `
@@ -137,7 +172,6 @@
         </tr>
       `).join('') || '<tr><td colspan="7">No players signed up yet.</td></tr>';
 
-      // Populate Matches table
       const tbody = document.getElementById('adminMatchesBody');
       tbody.innerHTML = data.matches.map(m => {
         if (!m.player2_id) {
