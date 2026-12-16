@@ -50,18 +50,83 @@ export default {
         return await handleJoinTournament(env, Number(joinMatch[1]), user.id);
       }
 
-      // --- ADMIN ROUTES (Protected) ---
+      // --- ADMIN & SUPERADMIN ROUTES ---
       if (path.startsWith('/api/admin/')) {
         const user = await getAuthUser(request, env);
-        if (!user || user.role !== 'admin') {
+        if (!user || (user.role !== 'admin' && user.role !== 'superadmin')) {
           return json({ error: 'Forbidden: Admin access required' }, 403);
         }
 
+        // List all registered users
         if (path === '/api/admin/users' && method === 'GET') {
           const { results } = await env.DB.prepare(
-            'SELECT id, username, email, coc_tag, town_hall, role, created_at FROM users ORDER BY created_at DESC'
+            'SELECT id, username, email, coc_tag, town_hall, role, is_suspended, created_at FROM users ORDER BY created_at DESC'
           ).all();
           return json(results);
+        }
+
+        // Promote/Demote user between 'player' and 'admin'
+        const roleMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
+        if (roleMatch && method === 'PATCH') {
+          const targetId = Number(roleMatch[1]);
+          const { role } = await request.json();
+          if (role !== 'player' && role !== 'admin') {
+            return json({ error: 'Invalid role.' }, 400);
+          }
+          if (targetId === user.id) {
+            return json({ error: 'You cannot change your own role.' }, 400);
+          }
+          const target = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(targetId).first();
+          if (!target) return json({ error: 'User not found.' }, 404);
+          if (target.role === 'superadmin') {
+            return json({ error: 'Cannot modify a superadmin account.' }, 403);
+          }
+          await env.DB.prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, targetId).run();
+          return json({ ok: true });
+        }
+
+        // Suspend/Unsuspend user (SUPERADMIN ONLY)
+        const suspendMatch = path.match(/^\/api\/admin\/users\/(\d+)\/suspend$/);
+        if (suspendMatch && method === 'PATCH') {
+          if (user.role !== 'superadmin') {
+            return json({ error: 'Forbidden: Superadmin access required.' }, 403);
+          }
+          const targetId = Number(suspendMatch[1]);
+          const { is_suspended } = await request.json();
+          if (targetId === user.id) {
+            return json({ error: 'You cannot suspend yourself.' }, 400);
+          }
+          const target = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(targetId).first();
+          if (!target) return json({ error: 'User not found.' }, 404);
+          if (target.role === 'superadmin') {
+            return json({ error: 'Cannot suspend a superadmin account.' }, 403);
+          }
+          await env.DB.prepare('UPDATE users SET is_suspended = ? WHERE id = ?')
+            .bind(is_suspended ? 1 : 0, targetId).run();
+          return json({ ok: true });
+        }
+
+        // Delete user (SUPERADMIN ONLY)
+        const deleteUserMatch = path.match(/^\/api\/admin\/users\/(\d+)$/);
+        if (deleteUserMatch && method === 'DELETE') {
+          if (user.role !== 'superadmin') {
+            return json({ error: 'Forbidden: Superadmin access required.' }, 403);
+          }
+          const targetId = Number(deleteUserMatch[1]);
+          if (targetId === user.id) {
+            return json({ error: 'You cannot delete yourself.' }, 400);
+          }
+          const target = await env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(targetId).first();
+          if (!target) return json({ error: 'User not found.' }, 404);
+          if (target.role === 'superadmin') {
+            return json({ error: 'Cannot delete a superadmin account.' }, 403);
+          }
+          await env.DB.batch([
+            env.DB.prepare('DELETE FROM matches WHERE player1_id = ? OR player2_id = ?').bind(targetId, targetId),
+            env.DB.prepare('DELETE FROM participants WHERE user_id = ?').bind(targetId),
+            env.DB.prepare('DELETE FROM users WHERE id = ?').bind(targetId)
+          ]);
+          return json({ ok: true });
         }
 
         if (path === '/api/admin/tournaments' && method === 'POST') {
@@ -124,6 +189,9 @@ async function handleLogin(request, env) {
 
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     return json({ error: 'Invalid username or password.' }, 401);
+  }
+  if (user.is_suspended) {
+    return json({ error: 'Your account has been suspended.' }, 403);
   }
 
   const token = await signJWT(
@@ -390,6 +458,7 @@ async function signJWT(payload, secret) {
   return `${header}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
 }
 
+// Verifies JWT and fetches live role/suspension status from D1
 async function getAuthUser(request, env) {
   const cookie = request.headers.get('Cookie') || '';
   const match = cookie.match(/token=([^;]+)/);
@@ -403,7 +472,13 @@ async function getAuthUser(request, env) {
 
     const payload = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/')));
     if (payload.exp < Math.floor(Date.now() / 1000)) return null;
-    return payload;
+
+    const dbUser = await env.DB.prepare(
+      'SELECT id, username, role, is_suspended FROM users WHERE id = ?'
+    ).bind(payload.id).first();
+
+    if (!dbUser || dbUser.is_suspended) return null;
+    return dbUser;
   } catch {
     return null;
   }
