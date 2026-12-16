@@ -318,4 +318,276 @@ async function handleJoinTournament(env, tournamentId, userId) {
   try {
     await env.DB.prepare(
       'INSERT INTO participants (tournament_id, user_id) VALUES (?, ?)'
-    ).bind(tournamentId,
+    ).bind(tournamentId, userId).run();
+    return json({ ok: true });
+  } catch {
+    return json({ error: 'You are already registered for this tournament.' }, 409);
+  }
+}
+
+async function handleGenerateSwissRound(env, tournamentId) {
+  const tournament = await env.DB.prepare(
+    'SELECT * FROM tournaments WHERE id = ?'
+  ).bind(tournamentId).first();
+
+  if (!tournament) return json({ error: 'Tournament not found' }, 404);
+  if (tournament.status === 'open') {
+    return json({ error: 'Close signups before generating rounds.' }, 400);
+  }
+  if (tournament.current_round >= tournament.max_swiss_rounds) {
+    return json({ error: 'Maximum Swiss rounds reached.' }, 400);
+  }
+
+  const pending = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM matches WHERE tournament_id = ? AND status = 'pending'"
+  ).bind(tournamentId).first();
+  if (pending.count > 0) {
+    return json({ error: 'Finish entering all scores for the current round first.' }, 400);
+  }
+
+  const { results: players } = await env.DB.prepare(`
+    SELECT * FROM participants
+    WHERE tournament_id = ? AND is_eliminated = 0
+    ORDER BY points DESC, stars_total DESC, destruction_avg DESC,
+      CASE WHEN time_avg = 0 THEN 9999 ELSE time_avg END ASC
+  `).bind(tournamentId).all();
+
+  if (players.length < 2) {
+    return json({ error: 'Need at least 2 active players.' }, 400);
+  }
+
+  const nextRound = tournament.current_round + 1;
+
+  if (nextRound === 1) {
+    for (let i = players.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [players[i], players[j]] = [players[j], players[i]];
+    }
+  }
+
+  const { results: pastMatches } = await env.DB.prepare(
+    'SELECT player1_id, player2_id FROM matches WHERE tournament_id = ? AND player2_id IS NOT NULL'
+  ).bind(tournamentId).all();
+
+  const played = new Set();
+  for (const m of pastMatches) {
+    played.add(`${Math.min(m.player1_id, m.player2_id)}-${Math.max(m.player1_id, m.player2_id)}`);
+  }
+
+  const pool = [...players];
+  const newMatches = [];
+  let byeUserId = null;
+
+  if (pool.length % 2 === 1) {
+    let byeIdx = -1;
+    for (let i = pool.length - 1; i >= 0; i--) {
+      if (!pool[i].had_bye) {
+        byeIdx = i;
+        break;
+      }
+    }
+    if (byeIdx === -1) byeIdx = pool.length - 1;
+    const byePlayer = pool.splice(byeIdx, 1)[0];
+    byeUserId = byePlayer.user_id;
+    newMatches.push({ p1: byePlayer.user_id, p2: null });
+  }
+
+  while (pool.length > 0) {
+    const p1 = pool.shift();
+    let oppIdx = pool.findIndex(
+      (p2) => !played.has(`${Math.min(p1.user_id, p2.user_id)}-${Math.max(p1.user_id, p2.user_id)}`)
+    );
+    if (oppIdx === -1) oppIdx = 0;
+    const p2 = pool.splice(oppIdx, 1)[0];
+    newMatches.push({ p1: p1.user_id, p2: p2.user_id });
+  }
+
+  const stmts = [
+    env.DB.prepare('UPDATE tournaments SET current_round = ? WHERE id = ?').bind(nextRound, tournamentId)
+  ];
+
+  for (const m of newMatches) {
+    if (m.p2 === null) {
+      stmts.push(
+        env.DB.prepare(
+          "INSERT INTO matches (tournament_id, round_number, player1_id, player2_id, winner_id, status) VALUES (?, ?, ?, NULL, ?, 'completed')"
+        ).bind(tournamentId, nextRound, m.p1, m.p1),
+        env.DB.prepare(
+          'UPDATE participants SET had_bye = 1 WHERE tournament_id = ? AND user_id = ?'
+        ).bind(tournamentId, m.p1)
+      );
+    } else {
+      stmts.push(
+        env.DB.prepare(
+          'INSERT INTO matches (tournament_id, round_number, player1_id, player2_id) VALUES (?, ?, ?, ?)'
+        ).bind(tournamentId, nextRound, m.p1, m.p2)
+      );
+    }
+  }
+
+  await env.DB.batch(stmts);
+  if (byeUserId) await recalculateStandings(env.DB, tournamentId);
+
+  return json({ ok: true, round: nextRound });
+}
+
+async function handleUpdateMatch(request, env, matchId) {
+  const { p1_stars, p1_destruction, p1_time, p2_stars, p2_destruction, p2_time } = await request.json();
+
+  const match = await env.DB.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first();
+  if (!match) return json({ error: 'Match not found' }, 404);
+
+  const p1Sec = parseTimeToSeconds(p1_time);
+  const p2Sec = parseTimeToSeconds(p2_time);
+
+  let winnerId = null;
+  if (p1_stars > p2_stars) {
+    winnerId = match.player1_id;
+  } else if (p2_stars > p1_stars) {
+    winnerId = match.player2_id;
+  } else if (p1_destruction > p2_destruction) {
+    winnerId = match.player1_id;
+  } else if (p2_destruction > p1_destruction) {
+    winnerId = match.player2_id;
+  } else if (p1Sec > 0 && p2Sec > 0) {
+    if (p1Sec < p2Sec) winnerId = match.player1_id;
+    else if (p2Sec < p1Sec) winnerId = match.player2_id;
+  }
+
+  await env.DB.prepare(`
+    UPDATE matches
+    SET p1_stars = ?, p1_destruction = ?, p1_time = ?,
+        p2_stars = ?, p2_destruction = ?, p2_time = ?,
+        winner_id = ?, status = 'completed'
+    WHERE id = ?
+  `).bind(p1_stars, p1_destruction, p1Sec, p2_stars, p2_destruction, p2Sec, winnerId, matchId).run();
+
+  await recalculateStandings(env.DB, match.tournament_id);
+  return json({ ok: true });
+}
+
+async function recalculateStandings(db, tournamentId) {
+  const { results: participants } = await db.prepare(
+    'SELECT user_id FROM participants WHERE tournament_id = ?'
+  ).bind(tournamentId).all();
+
+  const stats = new Map();
+  for (const p of participants) {
+    stats.set(p.user_id, { points: 0, stars: 0, destSum: 0, timeSum: 0, played: 0 });
+  }
+
+  const { results: matches } = await db.prepare(
+    "SELECT * FROM matches WHERE tournament_id = ? AND status = 'completed'"
+  ).bind(tournamentId).all();
+
+  for (const m of matches) {
+    const s1 = stats.get(m.player1_id);
+    if (s1) {
+      if (m.winner_id === m.player1_id) s1.points += 1;
+      if (m.player2_id !== null) {
+        s1.stars += m.p1_stars;
+        s1.destSum += m.p1_destruction;
+        s1.timeSum += (m.p1_time || 0);
+        s1.played += 1;
+      }
+    }
+    if (m.player2_id !== null) {
+      const s2 = stats.get(m.player2_id);
+      if (s2) {
+        if (m.winner_id === m.player2_id) s2.points += 1;
+        s2.stars += m.p2_stars;
+        s2.destSum += m.p2_destruction;
+        s2.timeSum += (m.p2_time || 0);
+        s2.played += 1;
+      }
+    }
+  }
+
+  const stmts = [];
+  for (const [userId, s] of stats.entries()) {
+    const avgDest = s.played > 0 ? s.destSum / s.played : 0;
+    const avgTime = s.played > 0 ? s.timeSum / s.played : 0;
+    stmts.push(
+      db.prepare(`
+        UPDATE participants
+        SET points = ?, stars_total = ?, destruction_avg = ?, time_avg = ?, matches_played = ?
+        WHERE tournament_id = ? AND user_id = ?
+      `).bind(s.points, s.stars, avgDest, avgTime, s.played, tournamentId, userId)
+    );
+  }
+  if (stmts.length) await db.batch(stmts);
+}
+
+// ==========================================
+// HELPERS & AUTH
+// ==========================================
+
+function parseTimeToSeconds(val) {
+  if (typeof val === 'number') return val;
+  const parts = String(val || '0:00').trim().split(':');
+  if (parts.length !== 2) return 0;
+  const mins = parseInt(parts[0], 10) || 0;
+  const secs = parseInt(parts[1], 10) || 0;
+  return mins * 60 + secs;
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  });
+}
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return `${toHex(salt)}:${toHex(new Uint8Array(bits))}`;
+}
+
+async function verifyPassword(password, stored) {
+  const [saltHex, hashHex] = stored.split(':');
+  const salt = fromHex(saltHex);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+  return toHex(new Uint8Array(bits)) === hashHex;
+}
+
+async function signJWT(payload, secret) {
+  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = b64url(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + 604800 }));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${header}.${body}`));
+  return `${header}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
+}
+
+async function getAuthUser(request, env) {
+  const cookie = request.headers.get('Cookie') || '';
+  const match = cookie.match(/token=([^;]+)/);
+  if (!match) return null;
+
+  try {
+    const [header, body, sig] = match[1].split('.');
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.JWT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const valid = await crypto.subtle.verify('HMAC', key, fromB64url(sig), new TextEncoder().encode(`${header}.${body}`));
+    if (!valid) return null;
+
+    const payload = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/')));
+    if (payload.exp < Math.floor(Date.now() / 1000)) return null;
+
+    const dbUser = await env.DB.prepare(
+      'SELECT id, username, role, is_suspended FROM users WHERE id = ?'
+    ).bind(payload.id).first();
+
+    if (!dbUser || dbUser.is_suspended) return null;
+    return dbUser;
+  } catch {
+    return null;
+  }
+}
+
+const toHex = (arr) => [...arr].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (hex) => new Uint8Array(hex.match(/.{1,2}/g).map((b) => parseInt(b, 16)));
+const b64url = (str) => btoa(str).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+const b64urlBytes = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+const fromB64url = (str) => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
