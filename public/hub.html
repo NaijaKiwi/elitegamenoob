@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoC Tournament - Player Hub</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
+    .container { max-width: 1000px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+    h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
+    .nav-btns button, .nav-btns a { background: #334155; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; text-decoration: none; margin-left: 0.5rem; font-size: 0.9rem; }
+    .toolbar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: 1.5rem; }
+    select { padding: 0.6rem; border-radius: 6px; background: #1e293b; color: #fff; border: 1px solid #475569; min-width: 240px; }
+    .btn-primary { background: #22c55e; color: #0f172a; font-weight: bold; border: none; padding: 0.6rem 1.2rem; border-radius: 6px; cursor: pointer; }
+    .card { background: #1e293b; padding: 1.25rem; border-radius: 10px; margin-bottom: 1.5rem; overflow-x: auto; }
+    h2 { margin-top: 0; color: #38bdf8; font-size: 1.2rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 0.75rem; border-bottom: 1px solid #334155; }
+    th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
+    .badge { padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.8rem; font-weight: bold; text-transform: uppercase; }
+    .open { background: #166534; color: #86efac; }
+    .active { background: #854d0e; color: #fde047; }
+    .completed { background: #334155; color: #cbd5e1; }
+    #statusMsg { margin-bottom: 1rem; color: #4ade80; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Tournament Hub</h1>
+      <div class="nav-btns">
+        <a id="adminLink" href="/admin.html" style="display:none;">Admin Panel</a>
+        <button id="logoutBtn">Logout</button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <select id="tournamentSelect"></select>
+      <span id="tournamentStatus"></span>
+      <button id="joinBtn" class="btn-primary" style="display:none;">Join Tournament</button>
+    </div>
+    <div id="statusMsg"></div>
+
+    <div class="card">
+      <h2>Standings</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th>CoC Tag</th>
+            <th>TH</th>
+            <th>Points</th>
+            <th>Stars</th>
+            <th>Avg Dest %</th>
+          </tr>
+        </thead>
+        <tbody id="standingsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Matchups & Results</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Round</th>
+            <th>Player 1</th>
+            <th>Score</th>
+            <th>Player 2</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="matchesBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const selectEl = document.getElementById('tournamentSelect');
+    const joinBtn = document.getElementById('joinBtn');
+    const statusMsg = document.getElementById('statusMsg');
+
+    function esc(str) {
+      return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    async function init() {
+      const meRes = await fetch('/api/auth/me');
+      if (!meRes.ok) { window.location.href = '/index.html'; return; }
+      const me = await meRes.json();
+      if (me.role === 'admin') document.getElementById('adminLink').style.display = 'inline-block';
+
+      const tRes = await fetch('/api/tournaments');
+      const tournaments = await tRes.json();
+
+      selectEl.innerHTML = tournaments.length
+        ? tournaments.map(t => `<option value="${t.id}">${esc(t.name)} (${esc(t.status)})</option>`).join('')
+        : '<option value="">No tournaments available</option>';
+
+      if (tournaments.length) loadTournament(tournaments[0].id);
+    }
+
+    async function loadTournament(id) {
+      statusMsg.textContent = '';
+      const res = await fetch(`/api/tournaments/${id}`);
+      const data = await res.json();
+
+      const t = data.tournament;
+      document.getElementById('tournamentStatus').innerHTML = `<span class="badge ${esc(t.status)}">${esc(t.status)} (Round ${t.current_round}/${t.max_swiss_rounds})</span>`;
+      joinBtn.style.display = t.status === 'open' ? 'inline-block' : 'none';
+
+      document.getElementById('standingsBody').innerHTML = data.standings.map((p, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td>${esc(p.username)}</td>
+          <td>${esc(p.coc_tag)}</td>
+          <td>TH${esc(p.town_hall)}</td>
+          <td><strong>${p.points}</strong></td>
+          <td>${p.stars_total}</td>
+          <td>${Number(p.destruction_avg).toFixed(1)}%</td>
+        </tr>
+      `).join('') || '<tr><td colspan="7">No players joined yet.</td></tr>';
+
+      document.getElementById('matchesBody').innerHTML = data.matches.map(m => `
+        <tr>
+          <td>R${m.round_number}</td>
+          <td>${esc(m.p1_name)}</td>
+          <td>${m.player2_id ? `${m.p1_stars}★ (${m.p1_destruction}%) vs ${m.p2_stars}★ (${m.p2_destruction}%)` : 'BYE (Auto Win)'}</td>
+          <td>${m.player2_id ? esc(m.p2_name) : '—'}</td>
+          <td>${esc(m.status)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="5">No matches generated yet.</td></tr>';
+    }
+
+    selectEl.addEventListener('change', () => { if (selectEl.value) loadTournament(selectEl.value); });
+
+    joinBtn.addEventListener('click', async () => {
+      const res = await fetch(`/api/tournaments/${selectEl.value}/join`, { method: 'POST' });
+      const data = await res.json();
+      statusMsg.textContent = res.ok ? 'Successfully joined tournament!' : (data.error || 'Could not join.');
+      if (res.ok) loadTournament(selectEl.value);
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      window.location.href = '/index.html';
+    });
+
+    init();
+  </script>
+</body>
+</html>
