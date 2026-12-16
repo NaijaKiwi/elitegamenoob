@@ -6,7 +6,7 @@
   <title>Admin - Match Results</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 1.5rem; }
-    .container { max-width: 1100px; margin: 0 auto; }
+    .container { max-width: 1150px; margin: 0 auto; }
     header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; margin-bottom: 1.5rem; }
     h1 { margin: 0; color: #f59e0b; font-size: 1.5rem; }
     .nav { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
@@ -14,12 +14,13 @@
     .nav a.active { background: #f59e0b; color: #0f172a; font-weight: bold; }
     .card { background: #1e293b; padding: 1.25rem; border-radius: 10px; overflow-x: auto; }
     h2 { margin-top: 0; color: #38bdf8; font-size: 1.2rem; }
-    select, input { padding: 0.5rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; }
+    select, input { padding: 0.45rem; border-radius: 6px; background: #0f172a; color: #fff; border: 1px solid #475569; }
     select { min-width: 260px; margin-bottom: 1rem; }
-    .score-input { width: 55px; }
+    .score-input { width: 52px; }
+    .time-input { width: 58px; text-align: center; }
     .btn-gold { padding: 0.45rem 0.9rem; background: #f59e0b; color: #0f172a; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; }
     table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; }
+    th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; white-space: nowrap; }
     th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
     #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
   </style>
@@ -49,9 +50,9 @@
           <tr>
             <th>Round</th>
             <th>Player 1</th>
-            <th>P1 Stars / %</th>
+            <th>P1 Stars / % / Time (mm:ss)</th>
             <th>Player 2</th>
-            <th>P2 Stars / %</th>
+            <th>P2 Stars / % / Time (mm:ss)</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -66,6 +67,13 @@
 
     function esc(str) {
       return String(str ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function formatTime(sec) {
+      const s = Math.round(Number(sec) || 0);
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
     }
 
     async function init() {
@@ -94,11 +102,13 @@
             <td>
               <input class="score-input" type="number" min="0" max="3" id="p1s-${m.id}" value="${m.p1_stars}" /> ★
               <input class="score-input" type="number" min="0" max="100" step="0.1" id="p1d-${m.id}" value="${m.p1_destruction}" /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p1t-${m.id}" value="${formatTime(m.p1_time)}" />
             </td>
             <td>${esc(m.p2_name)}</td>
             <td>
               <input class="score-input" type="number" min="0" max="3" id="p2s-${m.id}" value="${m.p2_stars}" /> ★
               <input class="score-input" type="number" min="0" max="100" step="0.1" id="p2d-${m.id}" value="${m.p2_destruction}" /> %
+              <input class="time-input" type="text" pattern="\\d{1,2}:\\d{2}" placeholder="02:30" id="p2t-${m.id}" value="${formatTime(m.p2_time)}" />
             </td>
             <td><button class="btn-gold" onclick="saveMatch(${m.id})">Save</button></td>
           </tr>
@@ -113,8 +123,10 @@
         body: JSON.stringify({
           p1_stars: Number(document.getElementById(`p1s-${matchId}`).value),
           p1_destruction: Number(document.getElementById(`p1d-${matchId}`).value),
+          p1_time: document.getElementById(`p1t-${matchId}`).value.trim(),
           p2_stars: Number(document.getElementById(`p2s-${matchId}`).value),
-          p2_destruction: Number(document.getElementById(`p2d-${matchId}`).value)
+          p2_destruction: Number(document.getElementById(`p2d-${matchId}`).value),
+          p2_time: document.getElementById(`p2t-${matchId}`).value.trim()
         })
       });
       const data = await res.json();
