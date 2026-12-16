@@ -129,6 +129,7 @@ export default {
           return json({ ok: true });
         }
 
+        // Create tournament
         if (path === '/api/admin/tournaments' && method === 'POST') {
           const { name, max_swiss_rounds } = await request.json();
           if (!name) return json({ error: 'Tournament name is required' }, 400);
@@ -138,6 +139,7 @@ export default {
           return json({ ok: true }, 201);
         }
 
+        // Close tournament signups
         const closeMatch = path.match(/^\/api\/admin\/tournaments\/(\d+)\/close$/);
         if (closeMatch && method === 'PATCH') {
           await env.DB.prepare(
@@ -146,14 +148,81 @@ export default {
           return json({ ok: true });
         }
 
+        // Delete tournament and all its matches/signups
+        const delTMatch = path.match(/^\/api\/admin\/tournaments\/(\d+)$/);
+        if (delTMatch && method === 'DELETE') {
+          const tId = Number(delTMatch[1]);
+          await env.DB.batch([
+            env.DB.prepare('DELETE FROM matches WHERE tournament_id = ?').bind(tId),
+            env.DB.prepare('DELETE FROM participants WHERE tournament_id = ?').bind(tId),
+            env.DB.prepare('DELETE FROM tournaments WHERE id = ?').bind(tId)
+          ]);
+          return json({ ok: true });
+        }
+
+        // Generate next Swiss round
         const roundMatch = path.match(/^\/api\/admin\/tournaments\/(\d+)\/generate-round$/);
         if (roundMatch && method === 'POST') {
           return await handleGenerateSwissRound(env, Number(roundMatch[1]));
         }
 
+        // Update match score
         const scoreMatch = path.match(/^\/api\/admin\/matches\/(\d+)$/);
         if (scoreMatch && method === 'PATCH') {
           return await handleUpdateMatch(request, env, Number(scoreMatch[1]));
+        }
+
+        // Auto-generate demo players (and optionally enroll them in a tournament)
+        if (path === '/api/admin/demo-players' && method === 'POST') {
+          const { count, tournament_id } = await request.json();
+          const num = Math.min(Math.max(Number(count) || 8, 1), 64);
+
+          const demoHash = await hashPassword('demo123');
+          const batchId = Date.now().toString(36).slice(-4);
+          const userStmts = [];
+
+          for (let i = 1; i <= num; i++) {
+            const suffix = `${batchId}${i}`;
+            const username = `DemoPlayer_${suffix}`;
+            const email = `demo_${suffix}@example.com`;
+            const cocTag = `#DM${suffix.toUpperCase()}`;
+            const townHall = Math.floor(Math.random() * 8) + 12; // Random TH 12–19
+
+            userStmts.push(
+              env.DB.prepare(
+                'INSERT INTO users (username, email, password_hash, coc_tag, town_hall) VALUES (?, ?, ?, ?, ?)'
+              ).bind(username, email, demoHash, cocTag, townHall)
+            );
+          }
+
+          const insertResults = await env.DB.batch(userStmts);
+
+          let enrolled = 0;
+          if (tournament_id) {
+            const t = await env.DB.prepare('SELECT status FROM tournaments WHERE id = ?')
+              .bind(Number(tournament_id)).first();
+            if (t && t.status === 'open') {
+              const partStmts = insertResults.map((r) =>
+                env.DB.prepare(
+                  'INSERT OR IGNORE INTO participants (tournament_id, user_id) VALUES (?, ?)'
+                ).bind(Number(tournament_id), r.meta.last_row_id)
+              );
+              await env.DB.batch(partStmts);
+              enrolled = partStmts.length;
+            }
+          }
+
+          return json({ ok: true, created: num, enrolled }, 201);
+        }
+
+        // Delete all demo players and their matches/signups
+        if (path === '/api/admin/demo-players' && method === 'DELETE') {
+          await env.DB.batch([
+            env.DB.prepare("DELETE FROM matches WHERE player1_id IN (SELECT id FROM users WHERE email LIKE 'demo_%@example.com') OR player2_id IN (SELECT id FROM users WHERE email LIKE 'demo_%@example.com')"),
+            env.DB.prepare("DELETE FROM participants WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'demo_%@example.com')"),
+            env.DB.prepare("DELETE FROM users WHERE email LIKE 'demo_%@example.com'")
+          ]);
+          return json({ ok: true });
         }
       }
 
@@ -163,6 +232,10 @@ export default {
     }
   }
 };
+
+// ==========================================
+// HANDLERS
+// ==========================================
 
 async function handleRegister(request, env) {
   const { username, email, coc_tag, town_hall, password } = await request.json();
@@ -428,6 +501,10 @@ async function recalculateStandings(db, tournamentId) {
   if (stmts.length) await db.batch(stmts);
 }
 
+// ==========================================
+// CRYPTO & AUTH HELPERS
+// ==========================================
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -458,7 +535,6 @@ async function signJWT(payload, secret) {
   return `${header}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
 }
 
-// Verifies JWT and fetches live role/suspension status from D1
 async function getAuthUser(request, env) {
   const cookie = request.headers.get('Cookie') || '';
   const match = cookie.match(/token=([^;]+)/);
