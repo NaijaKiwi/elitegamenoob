@@ -20,6 +20,7 @@
     .btn-green { background: #22c55e; color: #0f172a; }
     table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
     th, td { padding: 0.65rem; border-bottom: 1px solid #334155; text-align: left; }
+    th { color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; }
     .score-input { width: 55px; }
     #adminMsg { margin-bottom: 1rem; font-weight: bold; color: #4ade80; }
   </style>
@@ -54,6 +55,25 @@
         <button id="closeBtn" class="btn-red">Close Signups</button>
         <button id="nextRoundBtn" class="btn-green">Generate Next Swiss Round</button>
       </div>
+    </div>
+
+    <!-- Signed-Up Players -->
+    <div class="card">
+      <h2>Signed-Up Players (<span id="playerCount">0</span>)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th>CoC Tag</th>
+            <th>TH</th>
+            <th>Points</th>
+            <th>Stars</th>
+            <th>Avg Dest %</th>
+          </tr>
+        </thead>
+        <tbody id="adminPlayersBody"></tbody>
+      </table>
     </div>
 
     <!-- Enter Match Results -->
@@ -95,14 +115,30 @@
       const res = await fetch('/api/tournaments');
       const list = await res.json();
       tSelect.innerHTML = list.map(t => `<option value="${t.id}">${esc(t.name)} [${esc(t.status)} - R${t.current_round}]</option>`).join('');
-      if (list.length) loadMatches(list[0].id);
+      if (list.length) loadTournamentData(list[0].id);
     }
 
-    async function loadMatches(id) {
+    async function loadTournamentData(id) {
       const res = await fetch(`/api/tournaments/${id}`);
       const data = await res.json();
-      const tbody = document.getElementById('adminMatchesBody');
 
+      // Populate Signed-Up Players table
+      const players = data.standings || [];
+      document.getElementById('playerCount').textContent = players.length;
+      document.getElementById('adminPlayersBody').innerHTML = players.map((p, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td>${esc(p.username)}</td>
+          <td>${esc(p.coc_tag)}</td>
+          <td>TH${esc(p.town_hall)}</td>
+          <td><strong>${p.points}</strong></td>
+          <td>${p.stars_total}</td>
+          <td>${Number(p.destruction_avg).toFixed(1)}%</td>
+        </tr>
+      `).join('') || '<tr><td colspan="7">No players signed up yet.</td></tr>';
+
+      // Populate Matches table
+      const tbody = document.getElementById('adminMatchesBody');
       tbody.innerHTML = data.matches.map(m => {
         if (!m.player2_id) {
           return `<tr><td>R${m.round_number}</td><td>${esc(m.p1_name)}</td><td colspan="3">BYE (Auto Win)</td><td>Done</td></tr>`;
@@ -139,6 +175,7 @@
       });
       const data = await res.json();
       adminMsg.textContent = res.ok ? 'Match result saved & standings updated!' : (data.error || 'Error saving match.');
+      if (res.ok) loadTournamentData(tSelect.value);
     };
 
     document.getElementById('createForm').addEventListener('submit', async (e) => {
@@ -169,10 +206,10 @@
       const res = await fetch(`/api/admin/tournaments/${tSelect.value}/generate-round`, { method: 'POST' });
       const data = await res.json();
       adminMsg.textContent = res.ok ? `Round ${data.round} matchups generated!` : (data.error || 'Failed to generate round.');
-      await loadMatches(tSelect.value);
+      await loadTournamentData(tSelect.value);
     });
 
-    tSelect.addEventListener('change', () => { if (tSelect.value) loadMatches(tSelect.value); });
+    tSelect.addEventListener('change', () => { if (tSelect.value) loadTournamentData(tSelect.value); });
 
     document.getElementById('logoutBtn').addEventListener('click', async () => {
       await fetch('/api/auth/logout', { method: 'POST' });
